@@ -6,9 +6,10 @@ from app.api.auth import router as auth_router
 from app.api.consent import router as consent_router
 from app.api.health import router as health_router
 from app.api.upload import router as upload_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_settings
 
 settings = get_settings()
+validate_settings(settings)
 
 app = FastAPI(title=settings.app_name)
 

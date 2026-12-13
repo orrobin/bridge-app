@@ -24,3 +24,9 @@ class UserRead(BaseModel):
     is_active: bool
 
     model_config = {"from_attributes": True}
+
+
+class MeResponse(BaseModel):
+    id: uuid.UUID
+    email: EmailStr
+    has_current_consent: bool

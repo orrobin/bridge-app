@@ -9,6 +9,7 @@ from app.agents.eq import EQProvider, get_eq_provider
 from app.agents.safety import SafetyDecision
 from app.agents.safety_agent import SafetyAgent
 from app.agents.strategy import StrategyProvider, get_strategy_provider
+from app.core.language import Language, detect_language
 from app.schemas.reasoning import EmotionalRead, Hypothesis, StrategyOutput
 
 RetrieveFn = Callable[[str], list[RetrievedChunk]]
@@ -44,9 +45,18 @@ class Orchestrator:
         self._strategy = strategy or get_strategy_provider()
 
     def run(
-        self, db: Session, user_id: uuid.UUID, conversation_text: str, retrieval_query: str
+        self,
+        db: Session,
+        user_id: uuid.UUID,
+        conversation_text: str,
+        retrieval_query: str,
+        language: Language | None = None,
     ) -> OrchestratorResult:
+        """`language` is the language explanations are written in (the user's UI language);
+        suggested replies are always written in the conversation's own language."""
         trace: list[str] = []
+        reply_language = detect_language(conversation_text)
+        language = language or reply_language
 
         trace.append("safety_pre_screen")
         pre_decision = self._safety.pre_screen(db, user_id, conversation_text)
@@ -59,13 +69,15 @@ class Orchestrator:
         retrieved_context = self._retrieve_fn(retrieval_query)
 
         trace.append("analyst")
-        hypotheses = self._analyst.analyze(conversation_text, retrieved_context)
+        hypotheses = self._analyst.analyze(conversation_text, retrieved_context, language)
 
         trace.append("eq")
-        emotional_reads = self._eq.analyze(conversation_text)
+        emotional_reads = self._eq.analyze(conversation_text, language)
 
         trace.append("strategy")
-        strategy_output = self._strategy.generate(conversation_text, retrieved_context)
+        strategy_output = self._strategy.generate(
+            conversation_text, retrieved_context, language, reply_language
+        )
 
         trace.append("safety_post_gate")
         allowed_options = []

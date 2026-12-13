@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, ConsentNotice, getConsentNotice, recordConsent } from "@/lib/api";
+import { ConsentNotice, errorMessage, getConsentNotice, recordConsent } from "@/lib/api";
+import { card, errorText, input, primaryButton } from "./ui";
+
+const JURISDICTIONS = [
+  { value: "IL", label: "ישראל" },
+  { value: "EU", label: "האיחוד האירופי" },
+  { value: "UK", label: "בריטניה" },
+  { value: "US", label: "ארצות הברית" },
+  { value: "OTHER", label: "אחר" },
+];
 
 export default function ConsentForm({
   token,
@@ -11,14 +20,14 @@ export default function ConsentForm({
   onConsented: () => void;
 }) {
   const [notice, setNotice] = useState<ConsentNotice | null>(null);
-  const [jurisdiction, setJurisdiction] = useState("");
+  const [jurisdiction, setJurisdiction] = useState("IL");
   const [isAdultConfirmed, setIsAdultConfirmed] = useState(false);
   const [otherPartyAck, setOtherPartyAck] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    getConsentNotice().then(setNotice).catch(() => setNotice(null));
+    getConsentNotice("he").then(setNotice).catch(() => setNotice(null));
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -29,30 +38,35 @@ export default function ConsentForm({
       await recordConsent(token, jurisdiction, isAdultConfirmed, otherPartyAck);
       onConsented();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong");
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-md w-full">
-      <h2 className="text-xl font-semibold mb-3">Before we start</h2>
+    <div className={`${card} mx-auto max-w-lg`}>
+      <h2 className="mb-3 text-xl font-semibold">לפני שמתחילים</h2>
 
-      <div className="bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-900 mb-4">
+      <div className="mb-4 whitespace-pre-line rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
         {notice?.notice_text ??
-          "We'll redact names and identifying details before analysis. The other person in this conversation didn't consent to being analyzed -- we minimize what we keep about them and never build a long-term profile of them."}
+          "לפני הניתוח אנחנו מסירים שמות ופרטים מזהים. האדם השני בשיחה לא הסכים שינתחו אותה, ולכן אנחנו שומרים עליו מינימום מידע ולא בונים עליו פרופיל."}
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="text-sm font-medium">
-          Your jurisdiction (e.g. US-CA, EU-DE)
-          <input
-            required
+          איפה אתה גר
+          <select
             value={jurisdiction}
             onChange={(e) => setJurisdiction(e.target.value)}
-            className="border rounded px-3 py-2 w-full mt-1"
-          />
+            className={`${input} mt-1`}
+          >
+            {JURISDICTIONS.map((j) => (
+              <option key={j.value} value={j.value}>
+                {j.label}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="flex items-start gap-2 text-sm">
@@ -60,9 +74,9 @@ export default function ConsentForm({
             type="checkbox"
             checked={isAdultConfirmed}
             onChange={(e) => setIsAdultConfirmed(e.target.checked)}
-            className="mt-1"
+            className="mt-1 h-4 w-4 accent-rose-600"
           />
-          I confirm I am 18 years of age or older.
+          <span>אני בן או בת 18 ומעלה.</span>
         </label>
 
         <label className="flex items-start gap-2 text-sm">
@@ -70,18 +84,19 @@ export default function ConsentForm({
             type="checkbox"
             checked={otherPartyAck}
             onChange={(e) => setOtherPartyAck(e.target.checked)}
-            className="mt-1"
+            className="mt-1 h-4 w-4 accent-rose-600"
           />
-          I understand and accept the notice above about the other person&apos;s data.
+          <span>קראתי והבנתי את ההודעה על האדם השני בשיחה.</span>
         </label>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className={errorText}>{error}</p>}
+
         <button
           type="submit"
-          disabled={submitting || !isAdultConfirmed || !otherPartyAck}
-          className="bg-black text-white rounded px-3 py-2 disabled:opacity-50"
+          disabled={!isAdultConfirmed || !otherPartyAck || submitting}
+          className={primaryButton}
         >
-          {submitting ? "Please wait…" : "Continue"}
+          {submitting ? "שומר…" : "ממשיכים"}
         </button>
       </form>
     </div>

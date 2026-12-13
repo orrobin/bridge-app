@@ -30,6 +30,26 @@ class Settings(BaseSettings):
     # Anthropic API credits are available (TASKS.md T6.1/T7).
     use_llm_safety_classifier: bool = False
     use_llm_agents: bool = False
+    # In-memory per-client rate limits on login/signup/analyze. Fine for a single
+    # instance; move to Redis before running several instances.
+    rate_limit_enabled: bool = True
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+
+DEFAULT_JWT_SECRET = "dev-secret-change-me"
+
+
+def validate_settings(settings: "Settings") -> None:
+    """Refuse to start in production with an insecure configuration."""
+    if settings.is_production and (
+        settings.jwt_secret == DEFAULT_JWT_SECRET or len(settings.jwt_secret) < 32
+    ):
+        raise RuntimeError(
+            "JWT_SECRET must be set to a random value of at least 32 characters in production"
+        )
 
 
 @lru_cache

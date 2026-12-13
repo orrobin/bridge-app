@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.consent import CURRENT_NOTICE_VERSION, OTHER_PARTY_NOTICE_TEXT
+from app.core.consent import CURRENT_NOTICE_VERSION, NOTICE_TEXTS, OTHER_PARTY_NOTICE_TEXT
 from app.db.session import get_db
 from app.models.consent import ConsentRecord
 from app.models.user import User
@@ -12,8 +12,11 @@ router = APIRouter(prefix="/consent", tags=["consent"])
 
 
 @router.get("/notice")
-def get_notice() -> dict[str, str]:
-    return {"notice_version": CURRENT_NOTICE_VERSION, "notice_text": OTHER_PARTY_NOTICE_TEXT}
+def get_notice(lang: str = "en") -> dict[str, str]:
+    return {
+        "notice_version": CURRENT_NOTICE_VERSION,
+        "notice_text": NOTICE_TEXTS.get(lang, OTHER_PARTY_NOTICE_TEXT),
+    }
 
 
 @router.post("", response_model=ConsentRead, status_code=status.HTTP_201_CREATED)

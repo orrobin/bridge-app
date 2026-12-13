@@ -1,44 +1,56 @@
-import json
-import re
-from typing import Any
+import logging
+from typing import TypeVar
 
-import httpx
+import anthropic
+from pydantic import BaseModel
 
-_ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
-_ANTHROPIC_VERSION = "2023-06-01"
-# Claude often wraps JSON output in a markdown code fence despite instructions
-# not to ("Respond with ONLY a JSON object/array") -- strip it before parsing.
-_CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+# A user waits on the response, so keep each call bounded; the SDK retries
+# transient failures (429/5xx/timeouts) itself.
+_REQUEST_TIMEOUT_SECONDS = 60.0
+_MAX_RETRIES = 2
+
+
+class LLMError(RuntimeError):
+    """A Claude call that produced no usable output (API error, refusal, truncation).
+
+    Callers catch this and fall back to the deterministic heuristic provider, so a
+    model outage degrades answer quality instead of failing the user's request.
+    """
 
 
 class LLMClient:
-    """Thin wrapper over the Claude Messages API (direct HTTP, no SDK dependency)."""
+    """Thin wrapper over the official Anthropic SDK that returns schema-validated output."""
 
     def __init__(self, api_key: str, model: str) -> None:
-        self._api_key = api_key
+        self._client = anthropic.Anthropic(
+            api_key=api_key, timeout=_REQUEST_TIMEOUT_SECONDS, max_retries=_MAX_RETRIES
+        )
         self._model = model
 
-    def complete(self, system: str, user: str, max_tokens: int = 500) -> str:
-        response = httpx.post(
-            _ANTHROPIC_API_URL,
-            headers={
-                "x-api-key": self._api_key,
-                "anthropic-version": _ANTHROPIC_VERSION,
-                "content-type": "application/json",
-            },
-            json={
-                "model": self._model,
-                "max_tokens": max_tokens,
-                "system": system,
-                "messages": [{"role": "user", "content": user}],
-            },
-            timeout=30.0,
-        )
-        response.raise_for_status()
-        content = response.json()["content"]
-        return "".join(block["text"] for block in content if block.get("type") == "text")
+    def parse(self, system: str, user: str, output_model: type[T], max_tokens: int = 4000) -> T:
+        """One request whose response is constrained to and validated against `output_model`
+        (structured outputs), so there's no hand-rolled JSON parsing to break."""
+        try:
+            response = self._client.messages.parse(
+                model=self._model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                output_format=output_model,
+            )
+        except anthropic.APIError as exc:
+            raise LLMError(f"Claude request failed: {type(exc).__name__}") from exc
 
-    def complete_json(self, system: str, user: str, max_tokens: int = 500) -> Any:
-        raw = self.complete(system, user, max_tokens=max_tokens)
-        cleaned = _CODE_FENCE_RE.sub("", raw.strip()).strip()
-        return json.loads(cleaned)
+        if response.stop_reason == "refusal":
+            details = getattr(response, "stop_details", None)
+            category = getattr(details, "category", None)
+            raise LLMError(f"Claude declined the request (category: {category})")
+        if response.stop_reason == "max_tokens":
+            raise LLMError("Claude response was cut off at max_tokens")
+        if response.parsed_output is None:
+            raise LLMError("Claude response did not match the expected schema")
+        return response.parsed_output

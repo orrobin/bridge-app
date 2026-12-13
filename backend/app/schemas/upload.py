@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field
 
 
 class ChatUploadRequest(BaseModel):
-    raw_text: str = Field(min_length=1)
-    thread_label: str | None = None
+    # ~100k chars covers months of a WhatsApp chat; analysis uses the latest turns.
+    raw_text: str = Field(min_length=1, max_length=100_000)
+    thread_label: str | None = Field(default=None, max_length=255)
 
 
 class RedactedTurn(BaseModel):

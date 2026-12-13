@@ -2,11 +2,68 @@ import re
 
 _TOKEN_RE = re.compile(r"[a-z0-9']+")
 _STOPWORDS = {
-    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "i", "you", "he",
-    "she", "it", "we", "they", "me", "him", "her", "us", "them", "my", "your", "his", "its",
-    "our", "their", "this", "that", "these", "those", "and", "or", "but", "if", "so", "of",
-    "to", "in", "on", "at", "for", "with", "about", "as", "do", "does", "did", "not", "what",
-    "how", "why", "when", "where", "who", "just", "really", "think", "know", "like", "get",
+    "a",
+    "an",
+    "the",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "being",
+    "i",
+    "you",
+    "he",
+    "she",
+    "it",
+    "we",
+    "they",
+    "me",
+    "him",
+    "her",
+    "us",
+    "them",
+    "my",
+    "your",
+    "his",
+    "its",
+    "our",
+    "their",
+    "this",
+    "that",
+    "these",
+    "those",
+    "and",
+    "or",
+    "but",
+    "if",
+    "so",
+    "of",
+    "to",
+    "in",
+    "on",
+    "at",
+    "for",
+    "with",
+    "about",
+    "as",
+    "do",
+    "does",
+    "did",
+    "not",
+    "what",
+    "how",
+    "why",
+    "when",
+    "where",
+    "who",
+    "just",
+    "really",
+    "think",
+    "know",
+    "like",
+    "get",
 }
 
 
@@ -42,3 +99,62 @@ def rewrite_query(raw_question: str, conversation_context: list[str], max_terms:
     if not added:
         return raw_question
     return f"{raw_question} {' '.join(added)}"
+
+
+# The knowledge corpus is written in English. When a conversation is in Hebrew, the
+# hashing embedder and English full-text search can't match it, so Hebrew cue words are
+# mapped onto the English vocabulary the corpus uses. A multilingual embedding model
+# (OPENAI_API_KEY set) makes this matter less, but it keeps retrieval grounded either way.
+_HEBREW_CONCEPTS: list[tuple[tuple[str, ...], str]] = [
+    (
+        ("?", "שאלה", "ספר", "ספרי", "מה איתך", "איך היה"),
+        "questions active listening curiosity follow-up",
+    ),
+    (
+        ("חחח", "כיף", "מדהים", "שמח", "מתרגש", "אוהב"),
+        "warmth positive enthusiasm bids for connection turning toward",
+    ),
+    (
+        (
+            "לא מעוניין",
+            "לא מעוניינת",
+            "תעזוב",
+            "תעזבי",
+            "תפסיק",
+            "לא מתאים",
+            "לא מרגיש",
+            "לא מרגישה",
+        ),
+        "disinterest signals graceful exit respect no rejection",
+    ),
+    (
+        ("ניפגש", "להיפגש", "קפה", "לצאת", "דייט", 'סופ"ש', "פנוי", "פנויה"),
+        "meeting in person date plans boundaries consent",
+    ),
+    (
+        ("סליחה", "מצטער", "מצטערת", "לא התכוונתי", "הבנת לא נכון", "נפגעתי"),
+        "repair apology miscommunication conflict",
+    ),
+    (
+        ("מרגיש", "מרגישה", "צריך", "צריכה", "חשוב לי", "מבקש", "מבקשת"),
+        "feelings needs request nonviolent communication observation",
+    ),
+    (("גבול", "גבולות", "לא נוח", "לחץ", "מהר מדי"), "boundaries consent pressure comfort"),
+    (
+        ("לא ענה", "לא ענתה", "התעלם", "התעלמה", "נעלם", "נעלמה", "חרדה", "נצמד"),
+        "attachment anxious avoidant response time reassurance",
+    ),
+    (
+        ("אוקיי", "סבבה", "בסדר", "טוב"),
+        "short replies low effort engagement balance positive negative ratio",
+    ),
+]
+
+
+def english_retrieval_terms(conversation_text: str) -> str:
+    """English concept terms for the Hebrew cues found in a conversation ("" if none)."""
+    terms: list[str] = []
+    for cues, english in _HEBREW_CONCEPTS:
+        if any(cue in conversation_text for cue in cues):
+            terms.append(english)
+    return " ".join(terms)

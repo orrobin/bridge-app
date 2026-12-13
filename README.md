@@ -162,6 +162,58 @@ Extensions), `CORS_ALLOWED_ORIGINS_RAW` (set this after the frontend is deployed
 into the backend's `CORS_ALLOWED_ORIGINS_RAW` env var on Render (comma-separated if you keep
 localhost too) and redeploy the backend so CORS allows it.
 
+## Hebrew support
+
+The product is built for a Hebrew-speaking (Israeli) audience first:
+
+- **UI:** Hebrew, right-to-left (`lang="he" dir="rtl"`, Heebo font). Chat text uses `dir="auto"`
+  so mixed Hebrew/English lines render correctly.
+- **Input:** WhatsApp exports in Hebrew or English locale, Android (`13.12.2026, 22:14 - Name: …`)
+  or iOS (`[13/12/2026, 22:14:05] Name: …`). Bidi marks, system notices and "media omitted"
+  lines are dropped. The UI accepts a pasted chat or the exported `.txt` file.
+- **Redaction:** speaker names are replaced everywhere they appear, including with Hebrew
+  prefixes (`ולדנה` → `ולSPEAKER_1`) and first/last name parts.
+- **Language:** the conversation's language is detected. Suggested replies are written in the
+  conversation's language; explanations follow the `locale` sent to `/analyze` (the UI sends `he`).
+- **Safety:** Hebrew red-flag patterns (self-harm, minors, coercion, manipulation), and stop
+  messages per category with Israeli resources (ERAN 1201, SAHAR, MDA 101, Police 100, the
+  welfare hotline 118, sexual-assault lines 1202/1203).
+- **Retrieval:** the corpus is English; Hebrew cues add English concept terms to the retrieval
+  query so lexical search still finds relevant guidance.
+
+### API additions
+
+- `GET /auth/me` → `{id, email, has_current_consent}` (the UI uses it to skip sign-in/consent for
+  returning users).
+- `DELETE /auth/me` → deletes the account with its consents, threads and uploads (audit rows are
+  kept with the user reference cleared).
+- `GET /consent/notice?lang=he` → the Hebrew notice.
+- `POST /analyze` takes an optional `locale` and returns `language`, `safety_category`,
+  `total_turns`/`analyzed_turns` (only the latest 150 turns are analyzed) and `sources`
+  (id + title of every cited corpus document).
+- Login, signup and analyze are rate limited per client (in memory; set
+  `RATE_LIMIT_ENABLED=false` to turn it off). Uploads are capped at 100,000 characters.
+- In `ENVIRONMENT=production` the API refuses to start unless `JWT_SECRET` is set to a random
+  value of at least 32 characters.
+
+## Before launching to customers
+
+The MVP runs end to end locally. Still needed before real users:
+
+- **Hosting:** deploy backend + Postgres (Render blueprint is ready) and frontend (Vercel), with a
+  real domain and HTTPS.
+- **Model keys and cost:** an Anthropic API key with `USE_LLM_AGENTS=true` and
+  `USE_LLM_SAFETY_CLASSIFIER=true` (without it the app runs on the built-in heuristics, which are
+  generic), and an OpenAI key for embeddings. Budget per analysis and a spend cap.
+- **Accounts:** email verification, password reset, and moving the token from `localStorage` to an
+  httpOnly cookie.
+- **Payments:** none yet (e.g. Stripe or an Israeli processor, plus a free tier limit).
+- **Legal:** privacy policy and terms in Hebrew, reviewed against the Israeli Privacy Protection
+  Law (Amendment 13) and GDPR if serving the EU; a data-processing note for the other party.
+- **Ops:** Redis-backed rate limiting for more than one instance, error monitoring (e.g. Sentry),
+  a scheduled run of `scripts.purge_expired_uploads`, and backups.
+- **Content:** Hebrew-language corpus documents, and an eval set of real (consented) Hebrew chats.
+
 ## Status
 
 Under active, incremental development — see [`TASKS.md`](TASKS.md) for what's built vs. planned.

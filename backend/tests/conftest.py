@@ -1,6 +1,10 @@
+import os
 import uuid
 
-import pytest
+# Tests hammer login/signup far faster than any real client.
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
+
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient
 
 from app.main import app

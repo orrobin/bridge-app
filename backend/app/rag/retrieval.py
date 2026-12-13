@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.knowledge import KnowledgeChunk
 
-_WORD_RE = re.compile(r"[a-zA-Z0-9]+")
+_WORD_RE = re.compile(r"[a-zA-Z0-9\u05d0-\u05ea]+")
 
 
 def vector_search(db: Session, query_embedding: list[float], top_k: int) -> list[KnowledgeChunk]:
