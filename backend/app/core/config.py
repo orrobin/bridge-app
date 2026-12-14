@@ -1,6 +1,11 @@
+import logging
+import secrets
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -10,6 +15,18 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+psycopg://bridge:bridge@localhost:5432/bridge"
     redis_url: str = "redis://localhost:6379/0"
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg_driver(cls, value: str) -> str:
+        # Hosts (Render, Supabase, Heroku) hand out "postgres://" or "postgresql://"
+        # URLs; SQLAlchemy would then look for psycopg2, which isn't installed.
+        value = value.strip()
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix) :]
+        return value
+
     jwt_secret: str = "dev-secret-change-me"
     # Comma-separated (not JSON) so it's easy to set from a hosting provider's env var UI.
     cors_allowed_origins_raw: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -43,13 +60,21 @@ DEFAULT_JWT_SECRET = "dev-secret-change-me"
 
 
 def validate_settings(settings: "Settings") -> None:
-    """Refuse to start in production with an insecure configuration."""
-    if settings.is_production and (
-        settings.jwt_secret == DEFAULT_JWT_SECRET or len(settings.jwt_secret) < 32
-    ):
-        raise RuntimeError(
-            "JWT_SECRET must be set to a random value of at least 32 characters in production"
+    """Never run production with a guessable JWT secret.
+
+    Rather than crash the deploy, a missing or weak secret is replaced with a random
+    per-process one: the app stays secure and up, and the log says what to fix. The
+    cost is that sign-ins don't survive a restart until JWT_SECRET is set.
+    """
+    if not settings.is_production:
+        return
+    if settings.jwt_secret == DEFAULT_JWT_SECRET or len(settings.jwt_secret) < 32:
+        logger.error(
+            "JWT_SECRET is missing or shorter than 32 characters. Using a random secret "
+            "for this process; users will be signed out on every restart until "
+            "JWT_SECRET is set to a random value of 32+ characters."
         )
+        settings.jwt_secret = secrets.token_urlsafe(48)
 
 
 @lru_cache
