@@ -68,13 +68,26 @@ def test_upload_rejects_oversized_chat(api_client):
     assert api_client.post("/upload", json={"raw_text": big}, headers=headers).status_code == 422
 
 
-def test_production_refuses_default_jwt_secret():
-    import pytest
+def test_production_replaces_weak_jwt_secret_with_random_one():
+    weak = Settings(environment="production")
+    validate_settings(weak)
+    assert weak.jwt_secret != "dev-secret-change-me"
+    assert len(weak.jwt_secret) >= 32
 
-    with pytest.raises(RuntimeError):
-        validate_settings(Settings(environment="production"))
-    validate_settings(Settings(environment="production", jwt_secret="x" * 40))
-    validate_settings(Settings(environment="development"))
+    strong = Settings(environment="production", jwt_secret="x" * 40)
+    validate_settings(strong)
+    assert strong.jwt_secret == "x" * 40
+
+    dev = Settings(environment="development")
+    validate_settings(dev)
+    assert dev.jwt_secret == "dev-secret-change-me"
+
+
+def test_database_url_uses_psycopg_driver():
+    for url in ("postgres://u:p@h:5432/db", "postgresql://u:p@h:5432/db"):
+        assert Settings(database_url=url).database_url == "postgresql+psycopg://u:p@h:5432/db"
+    keep = "postgresql+psycopg://u:p@h/db"
+    assert Settings(database_url=keep).database_url == keep
 
 
 def test_rate_limiter_returns_429():
