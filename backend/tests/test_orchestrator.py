@@ -84,7 +84,9 @@ def test_orchestrator_stops_early_on_red_flag_and_skips_later_steps():
 
 def test_orchestrator_post_gate_filters_manipulative_strategy_options():
     class ManipulativeStrategyStub:
-        def generate(self, conversation_text, retrieved_context):
+        def generate(
+            self, conversation_text, retrieved_context, language="en", reply_language=None
+        ):
             from app.schemas.reasoning import StrategyOption, StrategyOutput
 
             return StrategyOutput(

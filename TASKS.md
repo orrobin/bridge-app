@@ -209,3 +209,17 @@ counter-reads) are enforced structurally, independent of which provider is activ
       setup (including the localhost-vs-127.0.0.1 HMR gotcha found in Epic 9), and the
       Claude-agent-credits situation with the exact env vars to flip once credits exist. The
       "What this is / isn't" section at the top mirrors SAD §1.5's ethical boundaries.
+
+## Epic 11 — Hebrew MVP polish
+- [x] T11.1 Hebrew WhatsApp exports (Android/iOS, bidi marks, system lines) and Hebrew-aware
+      redaction (prefixes, name parts, `www.` URLs).
+- [x] T11.2 Language detection; replies in the conversation's language, explanations in the UI locale.
+- [x] T11.3 Hebrew safety patterns; categorized stop messages with Israeli crisis resources.
+- [x] T11.4 Claude calls through the official Anthropic SDK with schema-validated structured
+      output; heuristic fallback on any model/validation error; the deterministic "no means no"
+      rule overrides a model that misses a refusal.
+- [x] T11.5 API: `/auth/me` (GET, DELETE), localized consent notice, upload size cap, 150-turn
+      analysis cap, cited-source titles, rate limits, production JWT check.
+- [x] T11.6 Frontend in Hebrew RTL: persisted session, logout, delete account, `.txt` upload,
+      WhatsApp export guide, sample chat, copy buttons, Hebrew errors, footer disclaimer.
+- [ ] T11.7 Launch prerequisites — see "Before launching to customers" in README.

@@ -35,6 +35,21 @@ def get_current_user(
     return user
 
 
+def find_current_consent(db: Session, user: User) -> ConsentRecord | None:
+    """The user's latest valid consent for the current notice version, if any."""
+    return (
+        db.query(ConsentRecord)
+        .filter(
+            ConsentRecord.user_id == user.id,
+            ConsentRecord.notice_version == CURRENT_NOTICE_VERSION,
+            ConsentRecord.is_adult_confirmed.is_(True),
+            ConsentRecord.other_party_notice_ack.is_(True),
+        )
+        .order_by(ConsentRecord.consented_at.desc())
+        .first()
+    )
+
+
 def require_consent(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -44,17 +59,7 @@ def require_consent(
     Requires a consent record for the current notice version with both the
     18+ confirmation and the other-party-non-consent acknowledgement set.
     """
-    consent = (
-        db.query(ConsentRecord)
-        .filter(
-            ConsentRecord.user_id == current_user.id,
-            ConsentRecord.notice_version == CURRENT_NOTICE_VERSION,
-            ConsentRecord.is_adult_confirmed.is_(True),
-            ConsentRecord.other_party_notice_ack.is_(True),
-        )
-        .order_by(ConsentRecord.consented_at.desc())
-        .first()
-    )
+    consent = find_current_consent(db, current_user)
     if consent is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

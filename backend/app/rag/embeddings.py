@@ -7,7 +7,7 @@ import httpx
 
 from app.core.config import Settings, get_settings
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_TOKEN_RE = re.compile(r"[a-z0-9\u05d0-\u05ea]+")
 
 
 class EmbeddingProvider(Protocol):

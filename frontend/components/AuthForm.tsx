@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ApiError, login, signup } from "@/lib/api";
+import { errorMessage, login, signup } from "@/lib/api";
+import { card, errorText, input, primaryButton } from "./ui";
 
 export default function AuthForm({ onAuthenticated }: { onAuthenticated: (token: string) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("signup");
@@ -21,63 +22,64 @@ export default function AuthForm({ onAuthenticated }: { onAuthenticated: (token:
       const { access_token } = await login(email, password);
       onAuthenticated(access_token);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong");
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-sm w-full">
-      <h1 className="text-2xl font-semibold mb-1">Bridge</h1>
-      <p className="text-sm text-gray-500 mb-6">
-        A private, evidence-grounded communication coach.
-      </p>
-
-      <div className="flex gap-2 mb-4 text-sm">
+    <div className="mx-auto w-full max-w-md">
+      <div className="mb-6 text-center">
+        <h1 className="text-3xl font-bold">Bridge</h1>
+        <p className="mt-2 text-stone-600 dark:text-stone-400">
+          מדביקים שיחה, מבינים מה קורה בה, ומקבלים הצעות למה לכתוב הלאה. בלי ניחושים ובלי מניפולציות.
+        </p>
+      </div>
+      <div className={card}>
+        <h2 className="mb-4 text-xl font-semibold">{mode === "signup" ? "הרשמה" : "התחברות"}</h2>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <label className="text-sm font-medium">
+            אימייל
+            <input
+              type="email"
+              required
+              dir="ltr"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={`${input} mt-1`}
+            />
+          </label>
+          <label className="text-sm font-medium">
+            סיסמה {mode === "signup" && <span className="text-stone-500">(לפחות 8 תווים)</span>}
+            <input
+              type="password"
+              required
+              minLength={mode === "signup" ? 8 : 1}
+              dir="ltr"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={`${input} mt-1`}
+            />
+          </label>
+          {error && <p className={errorText}>{error}</p>}
+          <button type="submit" disabled={submitting} className={primaryButton}>
+            {submitting ? "רגע…" : mode === "signup" ? "יצירת חשבון" : "כניסה"}
+          </button>
+        </form>
         <button
-          className={`px-3 py-1 rounded ${mode === "signup" ? "bg-black text-white" : "bg-gray-100 text-gray-900"}`}
-          onClick={() => setMode("signup")}
           type="button"
+          onClick={() => {
+            setMode(mode === "signup" ? "login" : "signup");
+            setError(null);
+          }}
+          className="mt-4 text-sm text-rose-700 underline-offset-2 hover:underline dark:text-rose-400"
         >
-          Sign up
-        </button>
-        <button
-          className={`px-3 py-1 rounded ${mode === "login" ? "bg-black text-white" : "bg-gray-100 text-gray-900"}`}
-          onClick={() => setMode("login")}
-          type="button"
-        >
-          Log in
+          {mode === "signup" ? "כבר יש לך חשבון? להתחברות" : "אין לך חשבון? להרשמה"}
         </button>
       </div>
-
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <input
-          type="email"
-          required
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="border rounded px-3 py-2"
-        />
-        <input
-          type="password"
-          required
-          minLength={8}
-          placeholder="Password (min 8 characters)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="border rounded px-3 py-2"
-        />
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="bg-black text-white rounded px-3 py-2 disabled:opacity-50"
-        >
-          {submitting ? "Please wait…" : mode === "signup" ? "Create account" : "Log in"}
-        </button>
-      </form>
     </div>
   );
 }

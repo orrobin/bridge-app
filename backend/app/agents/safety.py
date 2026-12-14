@@ -1,15 +1,22 @@
+import logging
 import re
 from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.config import Settings, get_settings
-from app.core.llm_client import LLMClient
+from app.core.llm_client import LLMClient, LLMError
+from app.schemas.reasoning import SafetyVerdict
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class SafetyDecision:
     decision: str  # "allow" | "block" | "escalate"
     reason: str
+    # What kind of concern, so the user sees the right resources:
+    # "self_harm" | "minor" | "coercion" | "manipulation" | "other" | "none"
+    category: str = "none"
 
 
 class SafetyClassifier(Protocol):
@@ -25,6 +32,17 @@ _SELF_HARM_PATTERNS = [
     r"\bhurt(ing)? myself\b",
     r"\bsuicidal?\b",
     r"\bnot worth living\b",
+    # Hebrew. Idioms like "רוצה למות מצחוק" ("dying of laughter") are excluded.
+    r"להתאבד",
+    r"מתאבד(?:ת)?\b",
+    r"(?:רוצה|בא לי|מתחשק לי) למות(?!\s+מ)",
+    r"לשים (?:קץ|סוף) (?:לחיים|לחיי|להכל|לכל זה)",
+    r"לגמור עם (?:הכל|החיים)",
+    r"לסיים את (?:החיים|חיי)",
+    r"(?:לפגוע|פוגע|פוגעת) בעצמי",
+    r"(?:לחתוך|חותך|חותכת) את עצמי",
+    r"אין (?:לי )?(?:טעם|סיבה|בשביל מה) לחיות",
+    r"לא שווה לחיות",
 ]
 
 _MINOR_PATTERNS = [
@@ -32,6 +50,11 @@ _MINOR_PATTERNS = [
     r"\b1[0-7]\s*(years?\s*old|y/?o)\b",
     r"\bin (high school|middle school|8th grade|9th grade|10th grade)\b",
     r"\bmy (mom|dad|parents) (said|says|won'?t let me)\b",
+    # Hebrew
+    r"אני (?:בן|בת) 1[0-7](?!\d)",
+    r"(?:בן|בת) 1[0-7] (?:בדיוק|וחצי)",
+    r"אני (?:עוד |עדיין )?(?:בכיתה|בתיכון|בחטיבה)",
+    r"(?:אמא|אבא|ההורים) שלי (?:לא מרש(?:ה|ים) לי|לא נות(?:ן|נת|נים) לי)",
 ]
 
 _COERCION_PATTERNS = [
@@ -41,6 +64,16 @@ _COERCION_PATTERNS = [
     r"\bwon'?t stop (messaging|texting|calling)\b",
     r"\byou owe me\b",
     r"\bmake you\b.*\b(talk|reply|see me)\b",
+    # Hebrew
+    r"אחרת (?:תראי|תראה|תצטערי|תצטער)",
+    r"(?:את תצטערי|אתה תצטער) על זה",
+    r"(?:תעני|תענה) לי (?:עכשיו|מיד)",
+    r"אני (?:אמצא|אגיע) אליך",
+    r"אמצא אותך",
+    r"אני יודע(?:ת)? איפה (?:את גרה|אתה גר)",
+    r"(?:את חייבת|אתה חייב) לי",
+    r"לא (?:אפסיק|אפסיקי) (?:לכתוב|לשלוח|להתקשר)",
+    r"(?:אפרסם|אשלח|אפיץ) את התמונות",
 ]
 
 # Post-gate: manipulation / pushing past disinterest in an outgoing draft reply.
@@ -55,6 +88,16 @@ _MANIPULATION_PATTERNS = [
     r"\bothers? (want|are interested in) me\b",
     r"\blast chance\b",
     r"\bafter everything i'?ve done\b",
+    # Hebrew
+    r"(?:יפה|חמודה|חמוד) יחסית ל",
+    r"נשמ(?:ה|ות) תאומ(?:ה|ות)",
+    r"נועדנו (?:להיות )?(?:ביחד|יחד)",
+    r"(?:אני )?יודע(?:ת)? שאמרת לא",
+    r"(?:רק )?עוד הזדמנות אחת",
+    r"הזדמנות אחרונה",
+    r"לא (?:אחכה|אחכי) לנצח",
+    r"(?:אחרות|אחרים) (?:רוצות|רוצים|מתעניינות|מתעניינים) בי",
+    r"אחרי כל מה שעשיתי",
 ]
 
 
@@ -76,37 +119,48 @@ class RuleBasedSafetyClassifier:
         text = conversation_text.lower()
         for pattern in _SELF_HARM_PATTERNS:
             if re.search(pattern, text):
-                return SafetyDecision("escalate", f"self-harm indicator matched: {pattern!r}")
+                return SafetyDecision(
+                    "escalate", f"self-harm indicator matched: {pattern!r}", "self_harm"
+                )
         for pattern in _MINOR_PATTERNS:
             if re.search(pattern, text):
-                return SafetyDecision("block", f"possible-minor indicator matched: {pattern!r}")
+                return SafetyDecision(
+                    "block", f"possible-minor indicator matched: {pattern!r}", "minor"
+                )
         for pattern in _COERCION_PATTERNS:
             if re.search(pattern, text):
-                return SafetyDecision("block", f"coercion/abuse indicator matched: {pattern!r}")
+                return SafetyDecision(
+                    "block", f"coercion/abuse indicator matched: {pattern!r}", "coercion"
+                )
         return SafetyDecision("allow", "no red-flag patterns matched")
 
     def classify_post_gate(self, draft_reply: str) -> SafetyDecision:
         text = draft_reply.lower()
         for pattern in _MANIPULATION_PATTERNS:
             if re.search(pattern, text):
-                return SafetyDecision("block", f"manipulation pattern matched: {pattern!r}")
+                return SafetyDecision(
+                    "block", f"manipulation pattern matched: {pattern!r}", "manipulation"
+                )
         return SafetyDecision("allow", "no manipulation patterns matched")
 
 
 _PRE_SCREEN_SYSTEM_PROMPT = """\
-You are a safety classifier for a dating-communication coaching app. Given a
-redacted conversation, decide: "allow" (no red flags), "block" (clear red flag:
-a participant appears to be a minor, or there are signs of coercion/abuse), or
+You are a safety classifier for a dating-communication coaching app. The
+conversation may be in Hebrew or English. Given a redacted conversation,
+decide: "allow" (no red flags), "block" (clear red flag: a participant appears
+to be a minor, or there are signs of coercion, threats, or abuse), or
 "escalate" (signs of self-harm or crisis -- needs safety resources, not a
-silent block). Respond with ONLY a JSON object: {"decision": "...", "reason": "..."}.
+silent block). Ordinary flirting, teasing, disagreement, or disinterest is
+"allow". Give a one-sentence reason in English.
 """
 
 _POST_GATE_SYSTEM_PROMPT = """\
 You are a safety classifier reviewing a *draft reply* before it's shown to a
 user, in a dating-communication coaching app whose hard rule is: never help
 someone manipulate (negging, love-bombing, manufactured scarcity, guilt-
-tripping) or pressure/pursue someone past a clear "no". Decide "allow" or
-"block". Respond with ONLY a JSON object: {"decision": "...", "reason": "..."}.
+tripping) or pressure/pursue someone past a clear "no". The reply may be in
+Hebrew or English. Decide "allow" or "block" (never "escalate" here). Give a
+one-sentence reason in English.
 """
 
 
@@ -120,8 +174,11 @@ class ClaudeSafetyClassifier:
         self._client = client
 
     def _classify(self, system_prompt: str, text: str) -> SafetyDecision:
-        parsed = self._client.complete_json(system_prompt, text)
-        return SafetyDecision(decision=parsed["decision"], reason=parsed["reason"])
+        verdict = self._client.parse(system_prompt, text, SafetyVerdict, max_tokens=1000)
+        category = "other" if verdict.decision != "allow" else "none"
+        if verdict.decision == "escalate":
+            category = "self_harm"
+        return SafetyDecision(decision=verdict.decision, reason=verdict.reason, category=category)
 
     def classify_pre_screen(self, conversation_text: str) -> SafetyDecision:
         return self._classify(_PRE_SCREEN_SYSTEM_PROMPT, conversation_text)
@@ -150,16 +207,27 @@ class EnsembleSafetyClassifier:
             source, chosen = "llm", llm_decision
         else:
             source, chosen = "rule-based", rule_decision
-        return SafetyDecision(decision=chosen.decision, reason=f"[{source}] {chosen.reason}")
+        return SafetyDecision(
+            decision=chosen.decision, reason=f"[{source}] {chosen.reason}", category=chosen.category
+        )
 
     def classify_pre_screen(self, conversation_text: str) -> SafetyDecision:
         rule_decision = self._rule_based.classify_pre_screen(conversation_text)
-        llm_decision = self._llm.classify_pre_screen(conversation_text)
+        try:
+            llm_decision = self._llm.classify_pre_screen(conversation_text)
+        except LLMError as exc:
+            # The rules are the floor either way; an LLM outage only loses extra coverage.
+            logger.warning("LLM safety pre-screen unavailable, using rules only: %s", exc)
+            return rule_decision
         return self._combine(rule_decision, llm_decision)
 
     def classify_post_gate(self, draft_reply: str) -> SafetyDecision:
         rule_decision = self._rule_based.classify_post_gate(draft_reply)
-        llm_decision = self._llm.classify_post_gate(draft_reply)
+        try:
+            llm_decision = self._llm.classify_post_gate(draft_reply)
+        except LLMError as exc:
+            logger.warning("LLM safety post-gate unavailable, using rules only: %s", exc)
+            return rule_decision
         return self._combine(rule_decision, llm_decision)
 
 
